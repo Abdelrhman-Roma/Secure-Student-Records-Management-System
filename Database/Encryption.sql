@@ -1,4 +1,4 @@
--- ============================================
+﻿-- ============================================
 -- Project: Secure Student Records Management System
 -- File: Encryption.sql
 -- Description: Protects sensitive data using AES-256
@@ -16,7 +16,7 @@ IF NOT EXISTS (
 )
 BEGIN
     CREATE MASTER KEY
-    ENCRYPTION BY PASSWORD = 'REPLACE_WITH_LOCAL_PASSWORD';
+    ENCRYPTION BY PASSWORD = 'REPLACE_WITH_STRONG_PASSWORD';
 END
 GO
 

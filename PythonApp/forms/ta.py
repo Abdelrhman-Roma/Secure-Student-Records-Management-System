@@ -1,156 +1,359 @@
-import tkinter as tk
+
+import customtkinter as ctk
 from tkinter import ttk, messagebox
 
+from ..database import get_ta_connection, get_student2_connection
+from ..services import require_role
 
-class StudentForm:
-    def __init__(self, root, cursor=None, user_id=2, user_role="Student", on_logout=None):
+
+class TAForm(ctk.CTkFrame):
+
+    def __init__(self, root, session, on_logout):
+        require_role(session, "TA")
+
+        super().__init__(root, fg_color="#0B1220")
+
         self.root = root
-        self.cursor = cursor
-        self.user_id = user_id
-        self.user_role = user_role
+        self.session = session
         self.on_logout = on_logout
-        self.student_id = None
 
-        if self.user_role != "Student":
-            messagebox.showerror("Access Denied", "Unauthorized role for Student Portal.")
-            return
+        self.root.title("SRMS | TA Dashboard")
+        self.root.geometry("1200x720")
 
-        self.root.title("SRMS - Student Portal")
-        self.root.geometry("700x480")
+        self.pack(fill="both", expand=True)
 
-        self.setup_ui()
-        self.load_all_data()
+        self.build_ui()
+        self.show_attendance()
 
-    def setup_ui(self):
-        header = tk.Frame(self.root, pady=10)
-        header.pack(fill=tk.X, padx=20)
+    def build_ui(self):
 
-        tk.Label(header, text="Student Dashboard", font=("Arial", 14, "bold")).pack(side=tk.LEFT)
-        if self.on_logout:
-            tk.Button(header, text="Logout", command=self.on_logout).pack(side=tk.RIGHT)
+        sidebar = ctk.CTkFrame(
+            self, width=230,
+            corner_radius=0,
+            fg_color="#14243C"
+        )
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
 
-        self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+        ctk.CTkLabel(
+            sidebar,
+            text="SRMS",
+            font=("Segoe UI", 36, "bold"),
+            text_color="#60A5FA"
+        ).pack(pady=(30, 0))
 
-        self.profile_tab = tk.Frame(self.notebook, padx=20, pady=20)
-        self.courses_tab = tk.Frame(self.notebook, padx=10, pady=10)
-        self.attendance_tab = tk.Frame(self.notebook, padx=10, pady=10)
-        self.grades_tab = tk.Frame(self.notebook, padx=10, pady=10)
+        ctk.CTkLabel(
+            sidebar,
+            text="TA WORKSPACE",
+            text_color="#94A3B8"
+        ).pack(pady=(0, 35))
 
-        self.notebook.add(self.profile_tab, text="My Profile")
-        self.notebook.add(self.courses_tab, text="Courses")
-        self.notebook.add(self.attendance_tab, text="My Attendance")
-        self.notebook.add(self.grades_tab, text="My Grades (Secret)")
+        for title, command in [
+            ("Attendance", self.show_attendance),
+            ("Courses", self.show_courses),
+            ("Grades (Restricted)", self.block_grades)
+        ]:
+            ctk.CTkButton(
+                sidebar,
+                text=title,
+                command=command,
+                height=45,
+                anchor="w",
+                fg_color="transparent",
+                hover_color="#2563EB"
+            ).pack(fill="x", padx=15, pady=5)
 
-        self.setup_profile_tab()
-        self.setup_courses_tab()
-        self.setup_attendance_tab()
-        self.setup_grades_tab()
+        ctk.CTkButton(
+            sidebar,
+            text="Logout",
+            fg_color="#991B1B",
+            command=self.on_logout,
+            height=42
+        ).pack(
+            side="bottom",
+            fill="x",
+            padx=20,
+            pady=20
+        )
 
-    def setup_profile_tab(self):
-        self.lbl_name = tk.Label(self.profile_tab, text="Full Name: -", font=("Arial", 11))
-        self.lbl_name.pack(anchor=tk.W, pady=5)
+        ctk.CTkLabel(
+            sidebar,
+            text=f"{self.session.username}\nTeaching Assistant"
+        ).pack(side="bottom", pady=10)
 
-        self.lbl_dept = tk.Label(self.profile_tab, text="Department: -", font=("Arial", 11))
-        self.lbl_dept.pack(anchor=tk.W, pady=5)
+        self.content = ctk.CTkFrame(
+            self, fg_color="transparent"
+        )
+        self.content.pack(
+            fill="both",
+            expand=True,
+            padx=25,
+            pady=25
+        )
+    def get_connection(self):
+        require_role(self.session, "TA")
 
-        self.lbl_year = tk.Label(self.profile_tab, text="Academic Year: -", font=("Arial", 11))
-        self.lbl_year.pack(anchor=tk.W, pady=5)
+        if self.session.username == "ta1":
+            return get_ta_connection()
 
-    def setup_courses_tab(self):
-        cols = ("course_id", "course_name", "instructor")
-        self.courses_tree = ttk.Treeview(self.courses_tab, columns=cols, show="headings")
-        self.courses_tree.heading("course_id", text="Course ID")
-        self.courses_tree.heading("course_name", text="Course Name")
-        self.courses_tree.heading("instructor", text="Instructor")
-        self.courses_tree.pack(fill=tk.BOTH, expand=True)
+        if self.session.username == "student2":
+            return get_student2_connection()
 
-    def setup_attendance_tab(self):
-        cols = ("course", "date", "status")
-        self.att_tree = ttk.Treeview(self.attendance_tab, columns=cols, show="headings")
-        self.att_tree.heading("course", text="Course")
-        self.att_tree.heading("date", text="Date")
-        self.att_tree.heading("status", text="Status")
-        self.att_tree.pack(fill=tk.BOTH, expand=True)
+        raise PermissionError(
+            "No individual TA database access configured."
+        )
+    def load_data(self, query):
 
-    def setup_grades_tab(self):
-        cols = ("course", "grade")
-        self.grades_tree = ttk.Treeview(self.grades_tab, columns=cols, show="headings")
-        self.grades_tree.heading("course", text="Course")
-        self.grades_tree.heading("grade", text="Grade")
-        self.grades_tree.pack(fill=tk.BOTH, expand=True)
+        require_role(self.session, "TA")
 
-        # Flow Control: Block copying and exporting classified grades
-        self.grades_tree.bind("<Control-c>", self.block_flow_action)
-        self.grades_tree.bind("<Control-C>", self.block_flow_action)
-        self.grades_tree.bind("<Button-3>", self.block_flow_action)
-
-        btn_export = tk.Button(self.grades_tab, text="Export Grades", command=self.block_flow_action)
-        btn_export.pack(pady=8)
-
-    def block_flow_action(self, event=None):
-        messagebox.showwarning("Flow Control Blocked", "Copying or exporting Secret grade data is strictly prohibited.")
-        return "break"
-
-    def load_all_data(self):
-        if self.user_role != "Student":
-            return
-
-        if self.cursor is None:
-            self.lbl_name.config(text="Full Name: Ahmed Mohamed")
-            self.lbl_dept.config(text="Department: Computer Science")
-            self.lbl_year.config(text="Academic Year: 2")
-
-            self.courses_tree.insert("", tk.END, values=(1, "Database Systems", "Dr. Mohamed Hassan"))
-            self.courses_tree.insert("", tk.END, values=(2, "Data Structures", "Dr. Mohamed Hassan"))
-
-            self.att_tree.insert("", tk.END, values=("Database Systems", "2026-12-01", "Present"))
-            self.att_tree.insert("", tk.END, values=("Data Structures", "2026-12-01", "Absent"))
-
-            self.grades_tree.insert("", tk.END, values=("Database Systems", 85.50))
-            self.grades_tree.insert("", tk.END, values=("Data Structures", 90.00))
-            return
+        connection = self.get_connection()
 
         try:
-            self.cursor.execute("SELECT StudentID, FullName, Department, AcademicYear FROM Students WHERE UserID = ?", (self.user_id,))
-            student = self.cursor.fetchone()
-            if student:
-                self.student_id = student.StudentID
-                self.lbl_name.config(text=f"Full Name: {student.FullName}")
-                self.lbl_dept.config(text=f"Department: {student.Department}")
-                self.lbl_year.config(text=f"Academic Year: {student.AcademicYear}")
+            return connection.cursor().execute(
+                query
+            ).fetchall()
 
-            self.cursor.execute("""
-                SELECT c.CourseID, c.CourseName, i.FullName
-                FROM Courses c
-                JOIN Instructors i ON c.InstructorID = i.InstructorID
-            """)
-            for row in self.cursor.fetchall():
-                self.courses_tree.insert("", tk.END, values=(row.CourseID, row.CourseName, row.FullName))
+        finally:
+            connection.close()
 
-            if self.student_id:
-                self.cursor.execute("""
-                    SELECT c.CourseName, a.AttendanceDate, a.Status
-                    FROM Attendance a
-                    JOIN Courses c ON a.CourseID = c.CourseID
-                    WHERE a.StudentID = ?
-                """, (self.student_id,))
-                for row in self.cursor.fetchall():
-                    self.att_tree.insert("", tk.END, values=(row.CourseName, str(row.AttendanceDate), row.Status))
+    def show_table(self, title, columns, query,
+                   editable=False):
 
-                self.cursor.execute("""
-                    SELECT c.CourseName, g.Grade
-                    FROM Grades g
-                    JOIN Courses c ON g.CourseID = c.CourseID
-                    WHERE g.StudentID = ?
-                """, (self.student_id,))
-                for row in self.cursor.fetchall():
-                    self.grades_tree.insert("", tk.END, values=(row.CourseName, float(row.Grade)))
-        except Exception as e:
-            messagebox.showerror("Database Error", str(e))
+        for widget in self.content.winfo_children():
+            widget.destroy()
 
+        ctk.CTkLabel(
+            self.content,
+            text=title,
+            font=("Segoe UI", 30, "bold")
+        ).pack(anchor="w", pady=(0, 20))
 
-if __name__ == "__main__":
-    root = tk.Tk()
-    app = StudentForm(root)
-    root.mainloop()
+        toolbar = ctk.CTkFrame(
+            self.content,
+            fg_color="transparent"
+        )
+        toolbar.pack(fill="x", pady=10)
+
+        ctk.CTkButton(
+            toolbar,
+            text="Refresh",
+            command=lambda: self.show_table(
+                title, columns, query, editable
+            )
+        ).pack(side="right", padx=5)
+
+        if editable:
+            ctk.CTkButton(
+                toolbar,
+                text="Update Attendance",
+                fg_color="#15803D",
+                hover_color="#166534",
+                command=self.update_attendance
+            ).pack(side="right", padx=5)
+
+            ctk.CTkLabel(
+                toolbar,
+                text="Assigned courses only",
+                text_color="#94A3B8"
+            ).pack(side="left")
+
+        style = ttk.Style()
+        style.theme_use("clam")
+
+        style.configure(
+            "TA.Treeview",
+            background="#1E293B",
+            foreground="#F8FAFC",
+            fieldbackground="#1E293B",
+            rowheight=36
+        )
+
+        style.configure(
+            "TA.Treeview.Heading",
+            background="#334155",
+            foreground="white"
+        )
+
+        self.table = ttk.Treeview(
+            self.content,
+            columns=columns,
+            show="headings",
+            selectmode="browse",
+            style="TA.Treeview"
+        )
+
+        for column in columns:
+            self.table.heading(column, text=column)
+            self.table.column(column, width=140)
+
+        self.table.pack(fill="both", expand=True)
+
+        if editable:
+            self.table.bind(
+                "<Double-1>",
+                lambda event: self.update_attendance()
+            )
+
+        try:
+            for row in self.load_data(query):
+                self.table.insert(
+                    "", "end", values=tuple(row)
+                )
+
+        except Exception as error:
+            print(error)
+
+            messagebox.showerror(
+                "Database Error",
+                "Unable to retrieve records."
+            )
+
+    def show_attendance(self):
+
+        if self.session.username not in ("ta1", "student2"):
+            for widget in self.content.winfo_children():
+                widget.destroy()
+
+            ctk.CTkLabel(
+                self.content,
+                text="Student Attendance",
+                font=("Segoe UI", 30, "bold")
+            ).pack(anchor="w", pady=20)
+
+            ctk.CTkLabel(
+                self.content,
+                text="No individual TA database access configured.",
+                text_color="#FBBF24"
+            ).pack(pady=20)
+
+            return
+
+        self.show_table(
+            "Student Attendance",
+            ("ID", "Student", "Course", "Date", "Status"),
+            "EXEC dbo.GetMyTAAttendance",
+            editable=True
+        )
+
+    def show_courses(self):
+        self.show_table(
+            "Course Catalog",
+            ("ID", "Course", "Instructor"),
+            "SELECT * FROM dbo.vw_PublicCourses"
+        )
+
+    def update_attendance(self):
+
+        require_role(self.session, "TA")
+
+        if self.session.username not in ("ta1", "student2"):
+            messagebox.showwarning(
+                "Access Denied",
+                "No individual TA database access configured."
+            )
+            return
+
+        selected = self.table.selection()
+
+        if not selected:
+            messagebox.showwarning(
+                "Select Record",
+                "Please select an attendance record first."
+            )
+            return
+
+        values = self.table.item(
+            selected[0], "values"
+        )
+
+        attendance_id = int(values[0])
+
+        window = ctk.CTkToplevel(self)
+        window.title("Update Attendance")
+        window.geometry("450x350")
+        window.transient(self.root)
+        window.grab_set()
+
+        ctk.CTkLabel(
+            window,
+            text="Update Attendance",
+            font=("Segoe UI", 22, "bold")
+        ).pack(pady=20)
+
+        ctk.CTkLabel(
+            window,
+            text=(
+                f"Student: {values[1]}\n"
+                f"Course: {values[2]}\n"
+                f"Date: {values[3]}"
+            ),
+            justify="left"
+        ).pack(pady=10)
+
+        ctk.CTkLabel(
+            window,
+            text="Attendance Status"
+        ).pack(pady=5)
+
+        status_box = ctk.CTkComboBox(
+            window,
+            values=["Present", "Absent", "Late"],
+            state="readonly",
+            width=220
+        )
+        status_box.pack(pady=10)
+        status_box.set(values[4])
+
+        def save():
+            connection = None
+
+            try:
+                require_role(self.session, "TA")
+
+                connection = self.get_connection()
+
+                connection.cursor().execute(
+                    "EXEC dbo.UpdateMyTAAttendance ?, ?",
+                    attendance_id,
+                    status_box.get()
+                )
+
+                connection.commit()
+
+                messagebox.showinfo(
+                    "Success",
+                    "Attendance updated successfully.",
+                    parent=window
+                )
+
+                window.destroy()
+                self.show_attendance()
+
+            except Exception as error:
+                if connection is not None:
+                    connection.rollback()
+
+                print(error)
+
+                messagebox.showerror(
+                    "Update Failed",
+                    "Unable to update attendance.",
+                    parent=window
+                )
+
+            finally:
+                if connection is not None:
+                    connection.close()
+
+        ctk.CTkButton(
+            window,
+            text="Save Attendance",
+            fg_color="#15803D",
+            command=save
+        ).pack(pady=20)
+
+    def block_grades(self):
+        messagebox.showwarning(
+            "Access Denied",
+            "Teaching Assistants cannot access Secret grades."
+        )

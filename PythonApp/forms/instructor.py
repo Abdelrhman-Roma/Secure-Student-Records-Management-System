@@ -1,25 +1,34 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
+from decimal import Decimal, InvalidOperation
+
+from PythonApp.database import get_instructor_connection
+from PythonApp.services import require_role, require_clearance
 
 
 class InstructorForm:
-    def __init__(self, root, cursor=None, conn=None, user_role="Instructor", on_logout=None):
+    def __init__(self, root, session, on_logout=None):
         self.root = root
-        self.cursor = cursor
-        self.conn = conn
-        self.user_role = user_role
+        self.session = session
         self.on_logout = on_logout
 
-        if self.user_role != "Instructor":
-            messagebox.showerror("Access Denied", "Unauthorized role for Instructor Portal.")
+        require_role(self.session, "Instructor")
+        require_role(self.session, "Instructor")
+        require_clearance(self.session, "Secret")
+        if self.session.username != "instructor1":
+            messagebox.showerror(
+                "Access Denied",
+                "Instructor database account is not configured."
+            )
+            if self.on_logout:
+                self.on_logout()
             return
 
         self.root.title("SRMS - Instructor Portal")
-        self.root.geometry("780x540")
+        self.root.geometry("900x600")
 
         self.setup_ui()
         self.load_data()
-
     def setup_ui(self):
         header = tk.Frame(self.root, pady=10)
         header.pack(fill=tk.X, padx=20)
@@ -93,7 +102,7 @@ class InstructorForm:
     def setup_stats_tab(self):
         tk.Label(
             self.stats_tab,
-            text="Inference Control Policy: Course averages are only shown if enrolled students >= 3.",
+            text="Inference Control Policy: Course averages are only shown if graded students >= 3.",
             font=("Arial", 10, "italic")
         ).pack(pady=5)
 
@@ -109,108 +118,104 @@ class InstructorForm:
         return "break"
 
     def save_grade(self):
-        if self.user_role != "Instructor":
-            messagebox.showerror("Access Denied", "Unauthorized operation.")
-            return
-
-        student_id = self.ent_student_id.get().strip()
-        course_id = self.ent_course_id.get().strip()
-        grade_str = self.ent_grade.get().strip()
-
-        if not student_id.isdigit() or not course_id.isdigit():
-            messagebox.showerror("Validation Error", "Student ID and Course ID must be valid numbers.")
-            return
-
         try:
-            grade_val = float(grade_str)
-            if grade_val < 0 or grade_val > 100:
+            student_id = int(self.ent_student_id.get())
+            course_id = int(self.ent_course_id.get())
+            grade = Decimal(self.ent_grade.get())
+
+            if student_id <= 0 or course_id <= 0:
                 raise ValueError()
-        except ValueError:
-            messagebox.showerror("Validation Error", "Grade must be a number between 0 and 100.")
+
+            if not grade.is_finite() or not 0 <= grade <= 100:
+                raise ValueError()
+
+        except (ValueError, InvalidOperation):
+            messagebox.showerror(
+                "Validation Error",
+                "Enter valid IDs and a grade between 0 and 100."
+            )
             return
 
-        if self.cursor is None:
-            self.grades_tree.insert("", tk.END, values=("New", f"Student #{student_id}", f"Course #{course_id}", round(grade_val, 2)))
-            messagebox.showinfo("Success", "Grade saved (Sample Mode).")
-            return
+        conn = None
 
         try:
-            self.cursor.execute(
-                "SELECT GradeID FROM Grades WHERE StudentID = ? AND CourseID = ?",
-                (int(student_id), int(course_id))
-            )
-            existing = self.cursor.fetchone()
+            require_role(self.session, "Instructor")
 
-            if existing:
-                self.cursor.execute(
-                    "UPDATE Grades SET Grade = ? WHERE StudentID = ? AND CourseID = ?",
-                    (round(grade_val, 2), int(student_id), int(course_id))
-                )
-            else:
-                self.cursor.execute(
-                    "INSERT INTO Grades (StudentID, CourseID, Grade) VALUES (?, ?, ?)",
-                    (int(student_id), int(course_id), round(grade_val, 2))
-                )
-            if self.conn:
-                self.conn.commit()
-            messagebox.showinfo("Success", "Grade saved successfully.")
+            conn = get_instructor_connection()
+            cursor = conn.cursor()
+
+            cursor.execute(
+                "EXEC dbo.SaveMyInstructorGrade ?, ?, ?",
+                student_id, course_id, grade
+            )
+
+            conn.commit()
+
+            messagebox.showinfo(
+                "Success",
+                "Grade saved and encrypted successfully."
+            )
+
             self.load_data()
+
         except Exception as e:
+            if conn is not None:
+                conn.rollback()
+
             messagebox.showerror("Database Error", str(e))
+
+        finally:
+            if conn is not None:
+                conn.close()
 
     def load_data(self):
-        for tree in (self.grades_tree, self.att_tree, self.stats_tree):
-            for item in tree.get_children():
-                tree.delete(item)
-
-        if self.cursor is None:
-            self.grades_tree.insert("", tk.END, values=(1, "Ahmed Mohamed", "Database Systems", 85.50))
-            self.grades_tree.insert("", tk.END, values=(2, "Ahmed Mohamed", "Data Structures", 90.00))
-            self.grades_tree.insert("", tk.END, values=(3, "Sara Ali", "Database Systems", 78.00))
-
-            self.att_tree.insert("", tk.END, values=(1, "Ahmed Mohamed", "Database Systems", "2026-12-01", "Present"))
-            self.att_tree.insert("", tk.END, values=(2, "Sara Ali", "Database Systems", "2026-12-01", "Late"))
-
-            self.stats_tree.insert("", tk.END, values=("Database Systems", 2, "BLOCKED (Query Set Size < 3)"))
-            self.stats_tree.insert("", tk.END, values=("Data Structures", 1, "BLOCKED (Query Set Size < 3)"))
-            return
+        conn = None
 
         try:
-            self.cursor.execute("""
-                SELECT g.GradeID, s.FullName, c.CourseName, g.Grade
-                FROM Grades g
-                JOIN Students s ON g.StudentID = s.StudentID
-                JOIN Courses c ON g.CourseID = c.CourseID
-            """)
-            for row in self.cursor.fetchall():
-                self.grades_tree.insert("", tk.END, values=(row.GradeID, row.FullName, row.CourseName, float(row.Grade)))
+            require_role(self.session, "Instructor")
 
-            self.cursor.execute("""
-                SELECT a.AttendanceID, s.FullName, c.CourseName, a.AttendanceDate, a.Status
-                FROM Attendance a
-                JOIN Students s ON a.StudentID = s.StudentID
-                JOIN Courses c ON a.CourseID = c.CourseID
-            """)
-            for row in self.cursor.fetchall():
-                self.att_tree.insert("", tk.END, values=(row.AttendanceID, row.FullName, row.CourseName, str(row.AttendanceDate), row.Status))
+            for tree in (
+                self.grades_tree,
+                self.att_tree,
+                self.stats_tree
+            ):
+                for item in tree.get_children():
+                    tree.delete(item)
 
-            self.cursor.execute("""
-                SELECT c.CourseName, COUNT(g.StudentID) AS StudentCount, AVG(g.Grade) AS AvgGrade
-                FROM Courses c
-                LEFT JOIN Grades g ON c.CourseID = g.CourseID
-                GROUP BY c.CourseName
-            """)
-            for row in self.cursor.fetchall():
-                if row.StudentCount >= 3:
-                    avg_display = round(float(row.AvgGrade), 2)
-                else:
-                    avg_display = "BLOCKED (Query Set Size < 3)"
-                self.stats_tree.insert("", tk.END, values=(row.CourseName, row.StudentCount, avg_display))
+            conn = get_instructor_connection()
+            cursor = conn.cursor()
+
+            cursor.execute("EXEC dbo.GetMyInstructorGrades")
+
+            for row in cursor.fetchall():
+                self.grades_tree.insert(
+                    "", tk.END, values=tuple(row)
+                )
+
+            cursor.execute("EXEC dbo.GetMyInstructorAttendance")
+
+            for row in cursor.fetchall():
+                self.att_tree.insert(
+                    "", tk.END, values=tuple(row)
+                )
+
+            cursor.execute("EXEC dbo.GetMyInstructorStats")
+
+            for course, count, average in cursor.fetchall():
+                avg_display = (
+                    "BLOCKED (Query Set Size < 3)"
+                    if average is None
+                    else f"{average:.2f}"
+                )
+
+                self.stats_tree.insert(
+                    "", tk.END,
+                    values=(course, count, avg_display)
+                )
+
         except Exception as e:
             messagebox.showerror("Database Error", str(e))
 
-
-if __name__ == "__main__":
-    root = tk.Tk()
-    app = InstructorForm(root)
-    root.mainloop()
+        finally:
+            if conn is not None:
+                conn.close()

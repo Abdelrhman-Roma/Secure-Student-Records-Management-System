@@ -3,3 +3,9 @@
 __pycache__/
 *.pyc
 .vscode/
+*.bak
+*.trn
+*.pvk
+*.key
+*.local.sql
+SRMS_Transfer/

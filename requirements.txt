@@ -1,0 +1,6 @@
+bcrypt==5.1.0
+customtkinter==6.0.0
+darkdetect==0.8.0
+packaging==26.4
+pyodbc==5.5.0
+python-dotenv==1.2.4

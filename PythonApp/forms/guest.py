@@ -1,15 +1,14 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-
+from PythonApp.database import get_guest_connection
 
 class GuestForm:
-    def __init__(self, root, cursor=None, on_logout=None):
+    def __init__(self, root, on_logout=None):
         self.root = root
-        self.cursor = cursor
         self.on_logout = on_logout
 
         self.root.title("SRMS - Guest Portal")
-        self.root.geometry("600x400")
+        self.root.geometry("700x450")
 
         self.setup_ui()
         self.load_courses()
@@ -43,32 +42,30 @@ class GuestForm:
         tk.Button(btn_frame, text="Refresh Courses", command=self.load_courses).pack()
 
     def load_courses(self):
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-
-        if self.cursor is None:
-            sample_data = [
-                (1, "Database Systems", "Dr. Mohamed Hassan"),
-                (2, "Data Structures", "Dr. Mohamed Hassan"),
-            ]
-            for row in sample_data:
-                self.tree.insert("", tk.END, values=row)
-            return
+        conn = None
 
         try:
-            query = """
-                SELECT c.CourseID, c.CourseName, i.FullName
-                FROM Courses c
-                JOIN Instructors i ON c.InstructorID = i.InstructorID
-            """
-            self.cursor.execute(query)
-            for row in self.cursor.fetchall():
-                self.tree.insert("", tk.END, values=(row.CourseID, row.CourseName, row.FullName))
+            for item in self.tree.get_children():
+                self.tree.delete(item)
+
+            conn = get_guest_connection()
+            cursor = conn.cursor()
+
+            cursor.execute(
+                "SELECT * FROM dbo.vw_PublicCourses"
+            )
+
+            for row in cursor.fetchall():
+                self.tree.insert(
+                    "", tk.END, values=tuple(row)
+                )
+
         except Exception as e:
-            messagebox.showerror("Error", f"Failed to load courses: {e}")
+            messagebox.showerror(
+                "Database Error",
+                f"Failed to load courses: {e}"
+            )
 
-
-if __name__ == "__main__":
-    root = tk.Tk()
-    app = GuestForm(root)
-    root.mainloop()
+        finally:
+            if conn is not None:
+                conn.close()

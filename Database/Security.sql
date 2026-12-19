@@ -1,4 +1,4 @@
-
+﻿
 -- ============================================
 -- Project: Secure Student Records Management System
 -- File: Security.sql
@@ -69,7 +69,7 @@ IF NOT EXISTS (
 )
 BEGIN
     CREATE LOGIN SRMS_Admin_Login
-    WITH PASSWORD = 'Admin@12345';
+    WITH PASSWORD = 'REPLACE_WITH_STRONG_PASSWORD';
 END
 GO
 
@@ -79,7 +79,7 @@ IF NOT EXISTS (
 )
 BEGIN
     CREATE LOGIN SRMS_Instructor_Login
-    WITH PASSWORD = 'Instructor@12345';
+    WITH PASSWORD = 'REPLACE_WITH_STRONG_PASSWORD';
 END
 GO
 
@@ -89,7 +89,7 @@ IF NOT EXISTS (
 )
 BEGIN
     CREATE LOGIN SRMS_TA_Login
-    WITH PASSWORD = 'TA@12345';
+    WITH PASSWORD = 'REPLACE_WITH_STRONG_PASSWORD';
 END
 GO
 
@@ -99,7 +99,7 @@ IF NOT EXISTS (
 )
 BEGIN
     CREATE LOGIN SRMS_Student_Login
-    WITH PASSWORD = 'Student@12345';
+    WITH PASSWORD = 'REPLACE_WITH_STRONG_PASSWORD';
 END
 GO
 
